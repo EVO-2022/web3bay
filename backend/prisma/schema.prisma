@@ -1,0 +1,220 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  walletAddress String    @unique
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Profile
+  username      String?   @unique
+  email         String?
+  bio           String?
+  avatarUrl     String?
+  
+  // Reputation
+  reputationScore Float   @default(0)
+  totalSales     Int      @default(0)
+  totalPurchases Int      @default(0)
+  positiveReviews Int     @default(0)
+  negativeReviews Int     @default(0)
+  
+  // Relations
+  listings      Listing[]
+  ordersAsBuyer Order[]   @relation("BuyerOrders")
+  ordersAsSeller Order[]  @relation("SellerOrders")
+  disputes     Dispute[]
+  stakes       Stake[]
+  transactions Transaction[]
+  nfts         NFT[]
+  
+  @@index([walletAddress])
+  @@index([reputationScore])
+}
+
+model Listing {
+  id          String   @id @default(cuid())
+  sellerId    String
+  seller      User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  
+  // Item details
+  title       String
+  description String
+  price       Float    // Price in USDC
+  itemType    String   // "Physical", "Digital", "NFT"
+  category    String?
+  images      String[] // Array of image URLs
+  
+  // Digital/NFT specific
+  digitalFileUrl String?
+  nftContractAddress String?
+  nftTokenId      String?
+  nftStandard     String? // "ERC721" or "ERC1155"
+  
+  // Physical specific
+  shippingAddress String?
+  shippingCost    Float?
+  
+  // Status
+  status      String   @default("active") // "active", "sold", "cancelled"
+  isProhibited Boolean @default(false)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  orders     Order[]
+  
+  @@index([sellerId])
+  @@index([status])
+  @@index([itemType])
+}
+
+model Order {
+  id          String   @id @default(cuid())
+  listingId   String
+  listing     Listing  @relation(fields: [listingId], references: [id])
+  
+  buyerId     String
+  buyer       User     @relation("BuyerOrders", fields: [buyerId], references: [id])
+  sellerId    String
+  seller      User     @relation("SellerOrders", fields: [sellerId], references: [id])
+  
+  // Escrow details
+  escrowAddress String @unique
+  orderAmount   Float  // USDC amount
+  chainId       Int    // 1 for Ethereum, 8453 for Base
+  
+  // Status tracking
+  status       String  // "created", "funded", "delivered", "released", "disputed", "resolved", "cancelled"
+  
+  // Timestamps
+  createdAt    DateTime @default(now())
+  fundedAt     DateTime?
+  deliveredAt  DateTime?
+  releasedAt   DateTime?
+  cancelledAt  DateTime?
+  
+  // Release window
+  releaseWindow Int    // Seconds
+  canAutoRelease Boolean @default(false)
+  
+  // Relations
+  dispute     Dispute?
+  transactions Transaction[]
+  
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([status])
+  @@index([escrowAddress])
+  @@index([chainId])
+}
+
+model Dispute {
+  id          String   @id @default(cuid())
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  openedBy    String   // User ID who opened dispute
+  openedAt    DateTime @default(now())
+  
+  reason      String
+  description String
+  
+  // Resolution
+  status      String   @default("open") // "open", "resolved"
+  resolvedAt  DateTime?
+  resolvedBy  String?  // Admin wallet address
+  resolution  String?  // "buyer_wins", "seller_wins"
+  
+  // Admin votes
+  adminVotes  Json     // { adminAddress: { vote: "buyer" | "seller", timestamp: Date } }
+  
+  @@index([status])
+  @@index([openedAt])
+}
+
+model Stake {
+  id          String   @id @default(cuid())
+  sellerId    String
+  seller      User     @relation(fields: [sellerId], references: [id])
+  
+  amount      Float    // USDC amount
+  isLocked    Boolean  @default(false)
+  lockedAt    DateTime?
+  unlockedAt  DateTime?
+  
+  // Slashing
+  slashedAt   DateTime?
+  slashedAmount Float?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([sellerId])
+  @@index([isLocked])
+}
+
+model Transaction {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  orderId     String?
+  order       Order?   @relation(fields: [orderId], references: [id])
+  
+  type        String   // "deposit", "withdrawal", "payment", "refund", "fee"
+  amount      Float
+  chainId     Int
+  txHash      String   @unique
+  blockNumber BigInt?
+  
+  status      String   @default("pending") // "pending", "confirmed", "failed"
+  
+  createdAt   DateTime @default(now())
+  confirmedAt DateTime?
+  
+  @@index([userId])
+  @@index([orderId])
+  @@index([txHash])
+  @@index([chainId])
+}
+
+model NFT {
+  id          String   @id @default(cuid())
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id])
+  
+  contractAddress String
+  tokenId         String
+  standard         String // "ERC721" or "ERC1155"
+  chainId          Int
+  
+  // Metadata
+  name             String?
+  description      String?
+  imageUrl         String?
+  metadataUrl      String?
+  
+  // Transfer tracking
+  transferredAt    DateTime?
+  transferTxHash  String?
+  
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  
+  @@unique([contractAddress, tokenId, chainId])
+  @@index([ownerId])
+  @@index([contractAddress, tokenId])
+  @@index([chainId])
+}
+
